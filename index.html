@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Glücksrad Klasse 5</title>
-<meta name="claude:search" content="Ein buntes Glücksrad in Pastellfarben mit den Namen einer oder mehrerer Schulklassen, umschaltbar per Auswahlliste. Antippen dreht das Rad und lost ein Kind aus; wer schon dran war, bekommt ein kleineres Feld und kommt seltener dran. Eine Liste zeigt, wer wie oft dran war, mit Knopf für eine neue Runde. Namenslos, Zufallsauswahl, Wheel of Names.">
+<meta name="claude:search" content="Ein buntes Glücksrad in Pastellfarben mit den Namen einer oder mehrerer Schulklassen, umschaltbar per Auswahlliste, mit Sicherung als Datei. Antippen dreht das Rad und lost ein Kind aus; wer schon dran war, bekommt ein kleineres Feld und kommt seltener dran. Eine Liste zeigt, wer wie oft dran war, mit Knopf für eine neue Runde. Namenslos, Zufallsauswahl, Wheel of Names.">
 <meta name="theme-color" content="#fde7ef">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -62,6 +62,14 @@ textarea{width:100%;min-height:300px;font:16px/1.5 inherit;font-family:inherit;b
 #winName{font-size:clamp(44px,9vw,76px);line-height:1.05;font-weight:700;margin:8px 0 18px;color:var(--acc);overflow-wrap:anywhere}
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:10;width:100%;height:100%}
 .sample{font-size:13px;color:var(--soft);margin:8px 0 0}
+.box{border-top:2px solid var(--line);padding-top:14px;margin-top:16px}
+.box h3{margin:0 0 4px;font-size:18px}
+#tBackup{min-height:110px;font-size:14px}
+#bkMsg{font-weight:600;min-height:1.4em;margin:12px 0 0}
+#bkMsg.ok{color:light-dark(#2f8a4a,#8fe0a6)}#bkMsg.err{color:var(--acc)}
+.file{display:inline-flex;align-items:center;border-radius:999px;min-height:44px;padding:8px 18px;background:var(--panel);box-shadow:0 2px 0 var(--line);cursor:pointer}
+.file:focus-within{outline:3px solid var(--acc2);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
 </style>
 </head>
 <body>
@@ -73,6 +81,7 @@ textarea{width:100%;min-height:300px;font:16px/1.5 inherit;font-family:inherit;b
   <div class="tools">
     <button id="bNew">Neue Klasse</button>
     <button id="bEdit">Klasse bearbeiten</button>
+    <button id="bBackup">Sicherung</button>
     <button id="bSound" aria-pressed="true">Ton an</button>
   </div>
 </header>
@@ -110,6 +119,24 @@ textarea{width:100%;min-height:300px;font:16px/1.5 inherit;font-family:inherit;b
   <p class="hint">Ein Name pro Zeile. Zählstände bleiben für gleich geschriebene Namen erhalten.</p>
   <textarea id="tNames" spellcheck="false"></textarea>
   <div class="row"><button id="bSave" class="big" style="font-size:18px;padding:8px 24px">Speichern</button><button id="bCancel">Abbrechen</button><button id="bDel" class="danger">Klasse löschen</button></div>
+</dialog>
+
+<dialog id="dBackup">
+  <h2>Sicherung</h2>
+  <p class="hint" id="bkLast"></p>
+  <div>
+    <h3>Sichern</h3>
+    <p class="hint">Speichert alle Klassen mit Namen und Zählständen als Datei, z. B. in „Dateien“, iCloud, Google Drive oder per Mail an dich.</p>
+    <div class="row" style="margin-top:0"><button id="bExport" class="big" style="font-size:18px;padding:8px 24px">Sicherung speichern</button><button id="bCopy">Als Text kopieren</button></div>
+  </div>
+  <div class="box">
+    <h3>Wiederherstellen</h3>
+    <p class="hint">Sicherungsdatei wählen oder kopierten Text einfügen. Gleiche Klassen werden durch den Stand der Sicherung ersetzt, andere bleiben erhalten.</p>
+    <div class="row" style="margin-top:0"><label class="file">Datei wählen<input type="file" id="fImport" accept=".json,application/json,text/plain"></label></div>
+    <textarea id="tBackup" spellcheck="false" placeholder="… oder Sicherungstext hier einfügen" style="margin-top:10px"></textarea>
+    <div class="row"><button id="bImport">Text wiederherstellen</button><button id="bBkClose" style="margin-left:auto">Schließen</button></div>
+  </div>
+  <p id="bkMsg" role="status"></p>
 </dialog>
 
 <dialog id="dReset">
@@ -287,6 +314,54 @@ $('bUndo').onclick=undo;
 $('bReset').onclick=()=>$('dReset').showModal();
 $('bResetNo').onclick=()=>$('dReset').close();
 $('bResetYes').onclick=()=>{S.counts={};S.history=[];S.spins=0;save();$('dReset').close();render()};
+/* Sicherung */
+const today=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
+const fmt=t=>new Date(t).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'});
+const msg=(t,ok=true)=>{const m=$('bkMsg');m.textContent=t;m.className=ok?'ok':'err'};
+const backupText=()=>JSON.stringify({app:'gluecksrad',version:2,created:new Date().toISOString(),classes:D.classes},null,1);
+const marked=()=>{D.lastBackup=Date.now();save();showLast()};
+function showLast(){$('bkLast').textContent=(D.lastBackup?'Letzte Sicherung: '+fmt(D.lastBackup):'Noch keine Sicherung erstellt')+'. '+D.classes.length+(D.classes.length===1?' Klasse':' Klassen')+' gespeichert.'}
+$('bBackup').onclick=()=>{if(spinning)return;msg('');$('tBackup').value='';showLast();$('dBackup').showModal()};
+$('bBkClose').onclick=()=>$('dBackup').close();
+$('bExport').onclick=async()=>{
+  const name=`gluecksrad-sicherung-${today()}.json`,txt=backupText();
+  try{
+    const f=new File([txt],name,{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});marked();msg('Sicherung weitergegeben.');return}
+  }catch(e){if(e&&e.name==='AbortError'){msg('Abgebrochen.',false);return}}
+  try{
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    marked();msg('Datei „'+name+'“ wird gespeichert (Downloads).');
+  }catch(e){msg('Speichern nicht möglich – bitte „Als Text kopieren“ verwenden.',false)}
+};
+$('bCopy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(backupText());marked();msg('Kopiert. Text z. B. in eine Notiz oder Mail einfügen.')}
+  catch(e){$('tBackup').value=backupText();$('tBackup').select();msg('Kopieren nicht erlaubt – der Text steht unten markiert, bitte selbst kopieren.',false)}
+};
+function restore(txt){
+  let data;try{data=JSON.parse(txt)}catch(e){msg('Das ist keine gültige Sicherung.',false);return}
+  const list=Array.isArray(data&&data.classes)?data.classes:(data&&Array.isArray(data.names)?[Object.assign(blank('Klasse 5'),data)]:null);
+  const okC=c=>c&&typeof c==='object'&&Array.isArray(c.names)&&c.names.every(n=>typeof n==='string');
+  if(!list||!list.length||!list.every(okC)){msg('Das ist keine gültige Sicherung.',false);return}
+  let neu=0,ers=0;
+  for(const c of list){
+    const k=Object.assign(blank(String(c.name||'Klasse')),{
+      id:typeof c.id==='string'&&c.id?c.id:uid(),names:c.names.map(String),
+      counts:c.counts&&typeof c.counts==='object'?Object.fromEntries(Object.entries(c.counts).filter(([,v])=>Number.isFinite(v)&&v>=0)):{},
+      absent:Array.isArray(c.absent)?c.absent.map(String):[],history:Array.isArray(c.history)?c.history.map(String):[],
+      spins:Number.isFinite(c.spins)?c.spins:0,sample:!!c.sample});
+    const i=D.classes.findIndex(x=>x.id===k.id);
+    if(i>=0){D.classes[i]=k;ers++}else{D.classes.push(k);neu++}
+  }
+  // Beispielklasse ohne eigene Daten entfernen, wenn echte Klassen kamen
+  D.classes=D.classes.filter(c=>!(c.sample&&!c.spins&&D.classes.length>1&&!list.some(x=>x.id===c.id)));
+  S=D.classes.find(c=>c.id===S.id)||D.classes[0];save();render();showLast();
+  msg(`Wiederhergestellt: ${neu} neu, ${ers} ersetzt.`);
+}
+$('fImport').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>restore(String(r.result));r.onerror=()=>msg('Datei konnte nicht gelesen werden.',false);r.readAsText(f);e.target.value=''};
+$('bImport').onclick=()=>{const t=$('tBackup').value.trim();t?restore(t):msg('Bitte erst Sicherungstext einfügen.',false)};
+
 $('bSound').onclick=()=>{D.sound=!D.sound;save();render()};
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b||spinning)return;
