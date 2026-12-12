@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Glücksrad Klasse 5</title>
-<meta name="claude:search" content="Ein buntes Glücksrad in Pastellfarben mit den Namen einer Schulklasse. Antippen dreht das Rad und lost ein Kind aus; wer schon dran war, bekommt ein kleineres Feld und kommt seltener dran. Eine Liste zeigt, wer wie oft dran war, mit Knopf für eine neue Runde. Namenslos, Zufallsauswahl, Wheel of Names.">
+<meta name="claude:search" content="Ein buntes Glücksrad in Pastellfarben mit den Namen einer oder mehrerer Schulklassen, umschaltbar per Auswahlliste. Antippen dreht das Rad und lost ein Kind aus; wer schon dran war, bekommt ein kleineres Feld und kommt seltener dran. Eine Liste zeigt, wer wie oft dran war, mit Knopf für eine neue Runde. Namenslos, Zufallsauswahl, Wheel of Names.">
 <meta name="theme-color" content="#fde7ef">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -50,6 +50,12 @@ button:disabled{opacity:.5;cursor:default}
 #log{color:var(--soft);font-size:15px;margin:10px 0 0}
 dialog{border:0;border-radius:28px;padding:24px;background:var(--panel);color:var(--ink);max-width:min(560px,92vw);width:100%}
 dialog::backdrop{background:rgba(40,25,50,.45)}
+select:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+select,input[type=text]{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--line);border-radius:999px;min-height:44px;padding:6px 16px;font-size:18px;font-weight:600}
+input[type=text]{width:100%;border-radius:16px;background:var(--bg);margin-bottom:12px}
+.cls{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+label{display:block;font-weight:600;margin-bottom:4px}
+.danger{background:light-dark(#ffe3e3,#4a2a30);margin-left:auto}
 textarea{width:100%;min-height:300px;font:16px/1.5 inherit;font-family:inherit;border:2px solid var(--line);border-radius:16px;padding:12px;background:var(--bg);color:var(--ink)}
 #winBox{text-align:center}
 #winBox p{margin:0;color:var(--soft)}
@@ -60,10 +66,14 @@ textarea{width:100%;min-height:300px;font:16px/1.5 inherit;font-family:inherit;b
 </head>
 <body>
 <header>
-  <h1>Glücksrad</h1>
+  <div class="cls">
+    <h1>Glücksrad</h1>
+    <select id="sClass" aria-label="Klasse wählen"></select>
+  </div>
   <div class="tools">
+    <button id="bNew">Neue Klasse</button>
+    <button id="bEdit">Klasse bearbeiten</button>
     <button id="bSound" aria-pressed="true">Ton an</button>
-    <button id="bEdit">Namen bearbeiten</button>
   </div>
 </header>
 <main>
@@ -88,15 +98,18 @@ textarea{width:100%;min-height:300px;font:16px/1.5 inherit;font-family:inherit;b
       <button id="bUndo">Letzte Auslosung zurücknehmen</button>
       <button id="bReset" class="warn">Neue Runde starten</button>
     </div>
-    <p class="sample" id="sampleNote">Beispielnamen – über „Namen bearbeiten“ die eigene Klasse eintragen.</p>
+    <p class="sample" id="sampleNote">Beispielnamen – über „Klasse bearbeiten“ die eigene Klasse eintragen.</p>
   </section>
 </main>
 
 <dialog id="dEdit">
-  <h2>Namen der Klasse</h2>
+  <h2 id="hEdit">Klasse bearbeiten</h2>
+  <label for="tClass">Name der Klasse</label>
+  <input type="text" id="tClass" placeholder="z. B. 5b" autocomplete="off">
+  <label for="tNames">Kinder</label>
   <p class="hint">Ein Name pro Zeile. Zählstände bleiben für gleich geschriebene Namen erhalten.</p>
   <textarea id="tNames" spellcheck="false"></textarea>
-  <div class="row"><button id="bSave" class="big" style="font-size:18px;padding:8px 24px">Speichern</button><button id="bCancel">Abbrechen</button></div>
+  <div class="row"><button id="bSave" class="big" style="font-size:18px;padding:8px 24px">Speichern</button><button id="bCancel">Abbrechen</button><button id="bDel" class="danger">Klasse löschen</button></div>
 </dialog>
 
 <dialog id="dReset">
@@ -125,9 +138,20 @@ const SAMPLE=['Emma','Ben','Mia','Paul','Sofia','Leon','Hannah','Finn','Lina','N
 const PAL=['#ffc8d6','#ffd9b3','#fff1a8','#d4f5c4','#bdebe3','#c4dcff','#d9ccff','#f6c9f0','#ffe0c7','#c9f0d8','#cfe7ff','#ead1ff'];
 const FACTOR=3; // wie stark Drangewesene benachteiligt werden: Gewicht = 1/(1+FACTOR*Vorsprung)
 
-let S={names:SAMPLE.slice(),counts:{},absent:[],history:[],spins:0,sample:true,sound:true};
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.names))S=Object.assign(S,s)}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const KEY2='gluecksrad-v2';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const blank=(name,names=[])=>({id:uid(),name,names,counts:{},absent:[],history:[],spins:0,sample:false});
+let D=null;
+try{D=JSON.parse(localStorage.getItem(KEY2))}catch(e){}
+if(!D||!Array.isArray(D.classes)||!D.classes.length){
+  // Daten der ersten Version übernehmen
+  let old=null;try{old=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  const c=blank('Klasse 5',SAMPLE.slice());c.sample=true;
+  if(old&&Array.isArray(old.names))for(const k of ['names','counts','absent','history','spins','sample'])if(k in old)c[k]=old[k];
+  D={classes:[c],cur:c.id,sound:!(old&&old.sound===false)};
+}
+let S=D.classes.find(c=>c.id===D.cur)||D.classes[0];
+const save=()=>{D.cur=S.id;try{localStorage.setItem(KEY2,JSON.stringify(D))}catch(e){}};
 
 const $=id=>document.getElementById(id);
 const cv=$('wheel'),ctx=cv.getContext('2d');
@@ -184,13 +208,15 @@ function render(){
   $('bUndo').disabled=!S.history.length||spinning;
   $('bSpin').disabled=spinning||!p.length;
   $('sampleNote').hidden=!S.sample;
-  $('bSound').textContent=S.sound?'Ton an':'Ton aus';$('bSound').setAttribute('aria-pressed',S.sound);
+  $('sClass').innerHTML=D.classes.map(c=>`<option value="${c.id}"${c.id===S.id?' selected':''}>${esc(c.name)}</option>`).join('');
+  $('sClass').disabled=spinning;document.title='Glücksrad – '+S.name;
+  $('bSound').textContent=D.sound?'Ton an':'Ton aus';$('bSound').setAttribute('aria-pressed',D.sound);
 }
 
 /* Ton */
 let ac=null;
 function tick(f=900,d=0.04,v=0.15){
-  if(!S.sound)return;
+  if(!D.sound)return;
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();
     const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;o.type='triangle';
     g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+d);
@@ -261,18 +287,34 @@ $('bUndo').onclick=undo;
 $('bReset').onclick=()=>$('dReset').showModal();
 $('bResetNo').onclick=()=>$('dReset').close();
 $('bResetYes').onclick=()=>{S.counts={};S.history=[];S.spins=0;save();$('dReset').close();render()};
-$('bSound').onclick=()=>{S.sound=!S.sound;save();render()};
+$('bSound').onclick=()=>{D.sound=!D.sound;save();render()};
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b||spinning)return;
   const n=S.names[+b.dataset.i];
   S.absent=S.absent.includes(n)?S.absent.filter(x=>x!==n):[...S.absent,n];save();render();
 };
-$('bEdit').onclick=()=>{$('tNames').value=S.names.join('\n');$('dEdit').showModal()};
+let editNew=false;
+function openEdit(isNew){
+  if(spinning)return;editNew=isNew;
+  $('hEdit').textContent=isNew?'Neue Klasse':'Klasse bearbeiten';
+  $('tClass').value=isNew?'':S.name;$('tNames').value=isNew?'':S.names.join('\n');
+  $('bDel').hidden=isNew||D.classes.length<2;$('bDel').textContent='Klasse löschen';
+  $('dEdit').showModal();(isNew?$('tClass'):$('tNames')).focus();
+}
+$('bEdit').onclick=()=>openEdit(false);
+$('bNew').onclick=()=>openEdit(true);
+$('sClass').onchange=e=>{S=D.classes.find(c=>c.id===e.target.value)||S;save();render()};
+$('bDel').onclick=()=>{
+  if($('bDel').textContent!=='Wirklich löschen?'){$('bDel').textContent='Wirklich löschen?';return}
+  D.classes=D.classes.filter(c=>c!==S);S=D.classes[0];save();$('dEdit').close();render();
+};
 $('bCancel').onclick=()=>$('dEdit').close();
 $('bSave').onclick=()=>{
   const seen=new Set();
   const names=$('tNames').value.split('\n').map(s=>s.trim()).filter(s=>s&&!seen.has(s)&&seen.add(s));
-  S.names=names;S.sample=false;
+  const cname=$('tClass').value.trim()||(editNew?'Klasse '+(D.classes.length+1):S.name);
+  if(editNew){S=blank(cname);D.classes.push(S)}
+  S.name=cname;S.names=names;S.sample=false;
   S.absent=S.absent.filter(n=>names.includes(n));
   for(const k of Object.keys(S.counts))if(!names.includes(k))delete S.counts[k];
   S.history=S.history.filter(n=>names.includes(n));
